@@ -7,7 +7,7 @@ created: 2026-10-16
 collections:
   - ai-os
 tags:
-  - read-only
+  - write
   - system-core
 ---
 # 🤖 Skill Registry Map
