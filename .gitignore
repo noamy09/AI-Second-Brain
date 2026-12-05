@@ -1,0 +1,10 @@
+# Obsidian settings, plugins, and cache
+.obsidian/
+
+# Operating system metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Antigravity/Editor scratch
+scratch/
