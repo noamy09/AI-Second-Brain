@@ -1,6 +1,6 @@
 # 🧠 AI-Second-Brain
 
-An Obsidian-based AI knowledge management system and persistent context engine tailored for IDE-native AI coding assistants (**Google Antigravity** & **Claude Code**).
+An Obsidian-based AI knowledge management system and persistent context engine tailored for IDE-native AI coding assistants (**Google Antigravity**, **Claude Code**, & **VS Code Copilot**).
 
 AI-Second-Brain acts as an externalized, long-term cognitive layer for your AI pair programmer. Instead of losing architectural context across chat sessions or stuffing multi-megabyte histories into LLM context windows, the Second Brain maintains project architectures, architectural decision records (ADRs), distilled memories, and operational guardrails through an OS-like hierarchy.
 
@@ -35,7 +35,7 @@ Follow these four steps to initialize your Second Brain and connect your IDE age
 ### Prerequisites
 - **Python 3.10+** installed and available in your system path.
 - **Git** installed.
-- **Google Antigravity** or **Claude Code** installed as your AI coding harness.
+- **Google Antigravity**, **Claude Code**, or **VS Code (GitHub Copilot)** installed as your AI coding harness.
 - *(Optional)* **Obsidian Desktop** for visual graph navigation and `.base` database views.
 
 ---
@@ -105,6 +105,17 @@ python AI-OS/Skills/scripts/setup_claude.py
 2. Points global `~/.claude/CLAUDE.md` to `<Vault-Root>/Home.md` via `@<Vault-Root>/Home.md`.
 3. Ensures vault-root `CLAUDE.md` includes `@Home.md`.
 
+#### For VS Code (GitHub Copilot & `AGENTS.md`)
+Open a terminal in the vault root and execute:
+```bash
+python AI-OS/Skills/scripts/setup_vscode.py
+```
+**What this configures:**
+1. Writes `~/.copilot/copilot-instructions.md` as a Step-0 pointer funnel to `<Vault-Root>/Home.md`.
+2. Writes `<VSCode-User>/prompts/second-brain.instructions.md` (`applyTo: '**'`) so VS Code Desktop enforces the Step-0 funnel across every workspace.
+3. Links `~/.copilot/skills` to `AI-OS/Skills/` (automatically skipping if `~/.claude/skills` or `~/.agents/skills` already links there, preventing duplicate `/` slash commands in VS Code Chat).
+4. Ensures vault-root `AGENTS.md` and `.github/copilot-instructions.md` contain relative Step-0 funnels to `Home.md`.
+
 ---
 
 ### Step 4: Connecting Your First Code Repository (`.brain` Junctions)
@@ -162,6 +173,7 @@ If you prefer these skills to run unattended on a schedule, run `/automation` in
      - `read_file(<Vault-Root>)`, `write_file(<Vault-Root>)`
      - `read_file(<User-Home>/.gemini/antigravity/brain)`
      - `read_file(<User-Home>/.claude/projects)`
+     - `read_file(<User-Home>/AppData/Roaming/Code/User/workspaceStorage)` *(or OS equivalent VS Code `User` directory)*
      - `unsandboxed(<Python-Posix-Path> -X utf8 AI-OS/Skills/transcript-sweeper/scripts/sanitize_transcripts.py)`
    > [!NOTE]
    > Because Windows AppContainer sandboxing isolates sibling conversation folders in `~/.gemini/antigravity/brain/` and Antigravity's `unsandboxed(...)` rule requires an exact 1:1 full-string match (no `*` wildcards), `sanitize_transcripts.py` reads watermarks directly from `AI-OS/History/sync-state.md` with zero CLI arguments so the command string stays static across scheduled runs.
@@ -172,14 +184,16 @@ If you prefer these skills to run unattended on a schedule, run `/automation` in
 
 ```text
 Second Brain/
-├── Home.md                       # Single source of truth (profile, guardrails, boot protocol)
-├── GEMINI.md / CLAUDE.md         # Native IDE entry points (0-call auto-expansion)
+├── Home.md                            # Single source of truth (profile, guardrails, boot protocol)
+├── GEMINI.md / CLAUDE.md / AGENTS.md  # Native IDE entry points & Step-0 funnels
+├── .github/
+│   └── copilot-instructions.md        # VS Code Copilot Step-0 funnel
 ├── AI-OS/
-│   ├── Maps/                     # Low-token routing maps (vault-map, skill-map, memory-map)
-│   ├── Skills/                   # Modular agent skills & automated onboarding scripts
-│   │   ├── scripts/              # setup_antigravity.py, setup_claude.py
-│   │   └── <skill>/SKILL.md      # Procedural workflows (planning, bootstrap, hygiene, etc.)
-│   └── History/                  # Activity logs, sweep records, and sync-state watermarks
+│   ├── Maps/                          # Low-token routing maps (vault-map, skill-map, memory-map)
+│   ├── Skills/                        # Modular agent skills & automated onboarding scripts
+│   │   ├── scripts/                   # setup_antigravity.py, setup_claude.py, setup_vscode.py
+│   │   └── <skill>/SKILL.md           # Procedural workflows (planning, bootstrap, hygiene, etc.)
+│   └── History/                       # Activity logs, sweep records, and sync-state watermarks
 ├── Efforts/                      # Active and archived project hubs (.brain targets)
 │   └── <Project-Name>/
 │       ├── context.md            # High-level architecture, roadmap, tech stack

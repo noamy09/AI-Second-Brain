@@ -12,7 +12,7 @@ tags:
 ---
 # 🤖 Skill Registry Map
 
-To minimize context overhead, **only read a skill file below when your current task matches its trigger condition.** (In Antigravity and Claude Code, these skills are also natively registered for 1-hop activation).
+To minimize context overhead, **only read a skill file below when your current task matches its trigger condition.** (In Antigravity, Claude Code, and VS Code Copilot, these skills are also natively registered for 1-hop activation).
 
 | Skill Link | Trigger Condition |
 | :--- | :--- |

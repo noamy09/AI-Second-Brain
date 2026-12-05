@@ -16,11 +16,11 @@ tags:
 This is your manual to navigate and work in the Second Brain.
 
 ## Core System Files
-- [[Home.md|Home]] — Single mandatory entry point: briefing on who I am, universal guardrails, and boot sequence (natively auto-included via `@[Home.md](...)` in `GEMINI.md` and `@...Home.md` in `CLAUDE.md`).
+- [[Home.md|Home]] — Single mandatory entry point: briefing on who I am, universal guardrails, and boot sequence (natively auto-included via `@[Home.md](...)` in `GEMINI.md` and `@...Home.md` in `CLAUDE.md`, and Step-0 funnelled via `AGENTS.md` / `.github/copilot-instructions.md` for VS Code).
 - [[AI-OS/Maps/vault-map.md|vault-map]] — Directory architecture and folder-specific retrieval router.
 - [[AI-OS/Maps/skill-map.md|skill-map]] — Registry of all specialized skills in `AI-OS/Skills/<skill-name>/SKILL.md` you can load on demand.
 - [[AI-OS/Maps/memory-map.md|memory-map]] — 1-line-per-note registry of all notes in `Memories/` so agents can identify relevant domain knowledge before planning or coding.
-- [[AI-OS/History/sync-state.md|sync-state]] — Per-harness delta watermark tracker (`last_sweep_timestamp_agy`, `last_sweep_timestamp_claude`, and `last_janitor_timestamp`) for maintenance agents.
+- [[AI-OS/History/sync-state.md|sync-state]] — Per-harness delta watermark tracker (`last_sweep_timestamp_agy`, `last_sweep_timestamp_claude`, `last_sweep_timestamp_vscode`, and `last_janitor_timestamp`) for maintenance agents.
 
 ## Directory Structure
 - `AI-OS/Maps/` — System routing maps (`vault-map.md`, `skill-map.md`, `memory-map.md`).

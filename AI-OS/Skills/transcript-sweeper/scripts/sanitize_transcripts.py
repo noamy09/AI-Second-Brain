@@ -2,15 +2,15 @@
 """
 Deterministic JSONL Transcript Sanitizer for the Second Brain (`transcript-sweeper`).
 
-Extracts high-signal continuity context from Google Antigravity and Claude Code session logs
-across a delta time window (`--since-agy`, `--since-claude`, or `--since`) while defending
-against indirect prompt injection and context bloat:
+Extracts high-signal continuity context from Google Antigravity, Claude Code, and VS Code
+(GitHub Copilot Chat) session logs across a delta time window (`--since-agy`, `--since-claude`,
+`--since-vscode`, or `--since`) while defending against indirect prompt injection and context bloat:
 1. Retains USER_INPUT, PLANNER_RESPONSE summaries, and file modification targets.
 2. Strips verbose bash / PowerShell command stdout/stderr streams (retaining command + status).
 3. Preserves external documentation & reference fetches (`read_url_content`, `read_browser_page`,
-   `search_web`, `WebFetch`, `WebSearch`, and external `.md` doc reads) with their exact Source
-   URL or File Path inside sanitized `<passive_doc_reference>` blocks for distillation into
-   `Memories/` and cross-linking into `Efforts/<Project>/decisions.md`.
+   `search_web`, `WebFetch`, `WebSearch`, `copilot_fetchWebPage`, and external `.md` doc reads)
+   with their exact Source URL or File Path inside sanitized `<passive_doc_reference>` blocks for
+   distillation into `Memories/` and cross-linking into `Efforts/<Project>/decisions.md`.
 """
 
 from __future__ import annotations
@@ -18,10 +18,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -44,6 +46,8 @@ DOC_TOOLS = {
     "search_web",
     "WebFetch",
     "WebSearch",
+    "copilot_fetchWebPage",
+    "fetch_webpage",
 }
 
 WRITE_TOOLS = {
@@ -55,11 +59,28 @@ WRITE_TOOLS = {
     "Write",
     "Edit",
     "MultiEdit",
+    "copilot_createFile",
+    "copilot_insertEdit",
+    "copilot_replaceString",
+    "copilot_multiReplaceString",
+    "copilot_editFile",
+    "create_file",
+    "replace_string_in_file",
+    "multi_replace_string_in_file",
 }
 
 CMD_TOOLS = {
     "run_command",
     "Bash",
+    "copilot_runInTerminal",
+    "run_in_terminal",
+}
+
+READ_TOOLS = {
+    "view_file",
+    "read_file",
+    "Read",
+    "copilot_readFile",
 }
 
 
@@ -293,38 +314,374 @@ def parse_claude_transcript(jsonl_path: Path, max_doc_chars: int) -> dict[str, A
     }
 
 
-def load_sync_state_watermarks() -> tuple[str, str]:
+def load_sync_state_watermarks() -> tuple[str, str, str]:
     sync_file = VAULT_ROOT / "AI-OS" / "History" / "sync-state.md"
-    agy_ts, claude_ts = "1970-01-01T00:00:00Z", "1970-01-01T00:00:00Z"
+    agy_ts, claude_ts, vscode_ts = (
+        "1970-01-01T00:00:00Z",
+        "1970-01-01T00:00:00Z",
+        "1970-01-01T00:00:00Z",
+    )
     if sync_file.exists():
         text = sync_file.read_text(encoding="utf-8", errors="replace")
         m_agy = re.search(r'last_sweep_timestamp_agy:\s*"?([^"\s\n]+)"?', text)
         m_claude = re.search(r'last_sweep_timestamp_claude:\s*"?([^"\s\n]+)"?', text)
+        m_vscode = re.search(r'last_sweep_timestamp_vscode:\s*"?([^"\s\n]+)"?', text)
         if m_agy:
             agy_ts = m_agy.group(1)
         if m_claude:
             claude_ts = m_claude.group(1)
-    return agy_ts, claude_ts
+        if m_vscode:
+            vscode_ts = m_vscode.group(1)
+    return agy_ts, claude_ts, vscode_ts
+
+
+def resolve_vscode_user_dirs() -> list[Path]:
+    """Return existing VS Code / VS Code Insiders User directories for the current OS."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config"))
+
+    dirs: list[Path] = []
+    for app_name in ("Code", "Code - Insiders"):
+        candidate = base / app_name / "User"
+        if candidate.is_dir():
+            dirs.append(candidate)
+    return dirs
+
+
+def _decode_vscode_uri(uri_val: Any) -> str:
+    """Extract a clean filesystem path or URL from a VS Code URI string or dict."""
+    if not uri_val:
+        return ""
+    if isinstance(uri_val, dict):
+        raw = uri_val.get("fsPath") or uri_val.get("path") or uri_val.get("external") or ""
+        return _decode_vscode_uri(raw)
+    if isinstance(uri_val, str):
+        s = unquote(uri_val.strip())
+        if s.startswith("file:///"):
+            s = s[len("file:///") :]
+            if re.match(r"^[A-Za-z]:/", s):
+                return s
+            if not s.startswith("/"):
+                return "/" + s
+        elif s.startswith("file://"):
+            s = s[len("file://") :]
+        return s
+    return ""
+
+
+def extract_workspace_folder(workspace_json_path: Path) -> str:
+    """Read workspace.json inside a VS Code workspaceStorage hash folder."""
+    if not workspace_json_path.is_file():
+        return ""
+    try:
+        data = json.loads(workspace_json_path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    raw = data.get("folder") or data.get("workspace") or ""
+    return _decode_vscode_uri(raw)
+
+
+def _set_nested_path(root: Any, keys: list[Any], value: Any) -> None:
+    """Apply VS Code JSONL kind-1 set mutation along key path `keys`."""
+    if not keys or not isinstance(root, (dict, list)):
+        return
+    cur: Any = root
+    for idx, key in enumerate(keys[:-1]):
+        nxt_key = keys[idx + 1]
+        if isinstance(cur, dict):
+            key_str = str(key)
+            if key_str not in cur or not isinstance(cur[key_str], (dict, list)):
+                cur[key_str] = [] if isinstance(nxt_key, int) else {}
+            cur = cur[key_str]
+        elif isinstance(cur, list) and isinstance(key, int) and 0 <= key:
+            while len(cur) <= key:
+                cur.append([] if isinstance(nxt_key, int) else {})
+            if not isinstance(cur[key], (dict, list)):
+                cur[key] = [] if isinstance(nxt_key, int) else {}
+            cur = cur[key]
+        else:
+            return
+
+    last = keys[-1]
+    if isinstance(cur, dict):
+        cur[str(last)] = value
+    elif isinstance(cur, list) and isinstance(last, int) and 0 <= last:
+        if last < len(cur):
+            cur[last] = value
+        elif last == len(cur):
+            cur.append(value)
+
+
+def _splice_nested_array(root: Any, keys: list[Any], index: Any, value: Any) -> None:
+    """Apply VS Code JSONL kind-2 array mutation along key path `keys`."""
+    if not keys or not isinstance(root, (dict, list)):
+        return
+    cur: Any = root
+    for idx, key in enumerate(keys):
+        is_last = idx == len(keys) - 1
+        if isinstance(cur, dict):
+            key_str = str(key)
+            if key_str not in cur or not isinstance(cur[key_str], (dict, list)):
+                cur[key_str] = [] if is_last else ({} if not isinstance(keys[idx + 1], int) else [])
+            cur = cur[key_str]
+        elif isinstance(cur, list) and isinstance(key, int) and 0 <= key:
+            while len(cur) <= key:
+                cur.append([] if is_last else {})
+            cur = cur[key]
+        else:
+            return
+
+    if not isinstance(cur, list):
+        return
+    if isinstance(index, int) and index >= 0:
+        if isinstance(value, list):
+            if index <= len(cur):
+                cur[index:] = value
+            else:
+                cur.extend(value)
+        else:
+            if index < len(cur):
+                cur[index] = value
+            else:
+                cur.append(value)
+    else:
+        if isinstance(value, list):
+            cur.extend(value)
+        elif value is not None:
+            cur.append(value)
+
+
+def reconstruct_vscode_jsonl(jsonl_path: Path) -> dict[str, Any]:
+    """Reconstruct a VS Code v1.109+ append-only mutation JSONL chat session."""
+    state: dict[str, Any] = {}
+    with jsonl_path.open("r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+
+            kind = entry.get("kind")
+            if kind == 0:
+                v = entry.get("v")
+                if isinstance(v, dict):
+                    state = v
+            elif kind == 1:
+                k = entry.get("k")
+                if isinstance(k, list):
+                    _set_nested_path(state, k, entry.get("v"))
+            elif kind == 2:
+                k = entry.get("k")
+                if isinstance(k, list):
+                    _splice_nested_array(state, k, entry.get("i"), entry.get("v"))
+    return state
+
+
+def _extract_vscode_msg_text(msg: Any) -> str:
+    if isinstance(msg, str):
+        return msg
+    if isinstance(msg, dict):
+        val = msg.get("value")
+        if isinstance(val, str):
+            return val
+        text = msg.get("text")
+        if isinstance(text, str):
+            return text
+    return ""
+
+
+def _extract_vscode_result_text(result_details: Any) -> str:
+    if not result_details:
+        return ""
+    if isinstance(result_details, str):
+        return result_details
+    if isinstance(result_details, dict):
+        parts: list[str] = []
+        for key in ("output", "text", "value", "content"):
+            val = result_details.get(key)
+            if isinstance(val, str) and val.strip():
+                parts.append(val)
+            elif isinstance(val, list):
+                for item in val:
+                    if isinstance(item, str):
+                        parts.append(item)
+                    elif isinstance(item, dict) and isinstance(item.get("value"), str):
+                        parts.append(item["value"])
+        if parts:
+            return "\n".join(parts)
+        return json.dumps(result_details, ensure_ascii=False)
+    return str(result_details)
+
+
+def parse_vscode_transcript(session_path: Path, workspace_folder: str, max_doc_chars: int) -> dict[str, Any]:
+    """Parse a VS Code Copilot Chat session (.json or v1.109+ .jsonl)."""
+    if session_path.suffix.lower() == ".jsonl":
+        state = reconstruct_vscode_jsonl(session_path)
+    else:
+        try:
+            loaded = json.loads(session_path.read_text(encoding="utf-8", errors="replace"))
+            state = loaded if isinstance(loaded, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            state = {}
+
+    session_id = str(state.get("sessionId") or session_path.stem)
+    user_requests: list[str] = []
+    planner_summaries: list[str] = []
+    files_modified: list[str] = []
+    commands_executed: list[str] = []
+    doc_references: list[dict[str, str]] = []
+
+    def add_modified(path_str: str) -> None:
+        cleaned = unwrap_arg(path_str)
+        if cleaned and cleaned not in files_modified:
+            files_modified.append(cleaned)
+
+    for req in state.get("requests") or []:
+        if not isinstance(req, dict):
+            continue
+        msg = req.get("message") or {}
+        req_text = msg.get("text") if isinstance(msg, dict) else ""
+        if isinstance(req_text, str) and req_text.strip():
+            user_requests.append(sanitize_text(req_text, max_chars=800))
+
+        response_chunks: list[str] = []
+        for part in req.get("response") or []:
+            if not isinstance(part, dict):
+                continue
+            p_kind = part.get("kind")
+            if p_kind is None and isinstance(part.get("value"), str):
+                if part["value"].strip():
+                    response_chunks.append(part["value"])
+            elif p_kind == "textEditGroup":
+                add_modified(_decode_vscode_uri(part.get("uri")))
+            elif p_kind == "toolInvocationSerialized":
+                tool_id = str(part.get("toolId") or "")
+                specific = part.get("toolSpecificData") or {}
+                if not isinstance(specific, dict):
+                    specific = {}
+                result_details = part.get("resultDetails")
+
+                if tool_id in CMD_TOOLS or specific.get("kind") == "terminal":
+                    cmd_raw = specific.get("commandLine")
+                    if isinstance(cmd_raw, dict):
+                        cmd = cmd_raw.get("original") or cmd_raw.get("forDisplay") or ""
+                    elif isinstance(cmd_raw, str):
+                        cmd = cmd_raw
+                    else:
+                        cmd = specific.get("command") or _extract_vscode_msg_text(
+                            part.get("pastTenseMessage") or part.get("invocationMessage")
+                        )
+                    if cmd:
+                        commands_executed.append(sanitize_text(str(cmd), max_chars=240))
+                elif tool_id in WRITE_TOOLS:
+                    target = (
+                        specific.get("filePath")
+                        or specific.get("path")
+                        or _decode_vscode_uri(specific.get("uri"))
+                    )
+                    if not target and isinstance(result_details, dict):
+                        target = (
+                            result_details.get("filePath")
+                            or result_details.get("path")
+                            or _decode_vscode_uri(result_details.get("uri"))
+                        )
+                    if target:
+                        add_modified(str(target))
+                elif tool_id in DOC_TOOLS:
+                    src = unwrap_arg(
+                        specific.get("url")
+                        or specific.get("urls")
+                        or specific.get("query")
+                        or _extract_vscode_msg_text(
+                            part.get("pastTenseMessage") or part.get("invocationMessage")
+                        )
+                    )
+                    excerpt = sanitize_text(
+                        _extract_vscode_result_text(result_details) or json.dumps(specific, ensure_ascii=False),
+                        max_chars=max_doc_chars,
+                    )
+                    doc_references.append(
+                        {
+                            "source": src,
+                            "tool": tool_id,
+                            "passive_block": format_passive_doc_block(src, tool_id, session_id, excerpt),
+                        }
+                    )
+                elif tool_id in READ_TOOLS:
+                    abs_path = unwrap_arg(
+                        specific.get("filePath")
+                        or specific.get("path")
+                        or _decode_vscode_uri(specific.get("uri"))
+                    )
+                    if is_external_doc_path(abs_path):
+                        excerpt = sanitize_text(_extract_vscode_result_text(result_details), max_chars=max_doc_chars)
+                        doc_references.append(
+                            {
+                                "source": abs_path,
+                                "tool": tool_id,
+                                "passive_block": format_passive_doc_block(abs_path, tool_id, session_id, excerpt),
+                            }
+                        )
+
+        if response_chunks:
+            planner_summaries.append(sanitize_text("".join(response_chunks), max_chars=800))
+
+    mtime_iso = dt.datetime.fromtimestamp(
+        session_path.stat().st_mtime, tz=dt.timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return {
+        "harness": "vscode",
+        "workspace_folder": workspace_folder,
+        "session_id": session_id,
+        "transcript_path": session_path.as_posix(),
+        "last_modified_utc": mtime_iso,
+        "user_requests": user_requests,
+        "planner_summaries": planner_summaries[-5:],
+        "files_modified": files_modified,
+        "commands_executed": commands_executed,
+        "passive_doc_references": doc_references,
+    }
 
 
 def main() -> None:
-    default_agy, default_claude = load_sync_state_watermarks()
+    default_agy, default_claude, default_vscode = load_sync_state_watermarks()
     parser = argparse.ArgumentParser(description="Sanitize IDE JSONL transcripts across a delta window.")
     parser.add_argument("--since", default=None, help="Fallback ISO UTC watermark override.")
     parser.add_argument("--since-agy", default=None, help="Antigravity ISO UTC watermark override.")
     parser.add_argument("--since-claude", default=None, help="Claude Code ISO UTC watermark override.")
+    parser.add_argument("--since-vscode", default=None, help="VS Code Copilot ISO UTC watermark override.")
     parser.add_argument("--max-doc-chars", type=int, default=1200, help="Max chars per passive doc reference.")
     args = parser.parse_args()
 
     since_agy = parse_iso_utc(args.since_agy or args.since or default_agy)
     since_claude = parse_iso_utc(args.since_claude or args.since or default_claude)
+    since_vscode = parse_iso_utc(args.since_vscode or args.since or default_vscode)
     now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     sessions: list[dict[str, Any]] = []
 
+    def safe_iterdir(directory: Path) -> list[Path]:
+        try:
+            return sorted(directory.iterdir())
+        except OSError as exc:
+            print(f"[WARN] Skipping inaccessible log directory {directory}: {exc}", file=sys.stderr)
+            return []
+
     agy_brain_dir = Path.home() / ".gemini" / "antigravity" / "brain"
     if agy_brain_dir.exists():
-        for conv_dir in sorted(agy_brain_dir.iterdir()):
+        for conv_dir in safe_iterdir(agy_brain_dir):
             jsonl_file = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
             if jsonl_file.exists():
                 mtime = dt.datetime.fromtimestamp(jsonl_file.stat().st_mtime, tz=dt.timezone.utc)
@@ -333,16 +690,44 @@ def main() -> None:
 
     claude_projects_dir = Path.home() / ".claude" / "projects"
     if claude_projects_dir.exists():
-        for jsonl_file in sorted(claude_projects_dir.rglob("*.jsonl")):
+        try:
+            claude_files = sorted(claude_projects_dir.rglob("*.jsonl"))
+        except OSError as exc:
+            print(f"[WARN] Skipping inaccessible log directory {claude_projects_dir}: {exc}", file=sys.stderr)
+            claude_files = []
+        for jsonl_file in claude_files:
             mtime = dt.datetime.fromtimestamp(jsonl_file.stat().st_mtime, tz=dt.timezone.utc)
             if mtime > since_claude:
                 sessions.append(parse_claude_transcript(jsonl_file, args.max_doc_chars))
+
+    for vscode_user_dir in resolve_vscode_user_dirs():
+        ws_storage = vscode_user_dir / "workspaceStorage"
+        if ws_storage.is_dir():
+            for ws_dir in safe_iterdir(ws_storage):
+                chat_dir = ws_dir / "chatSessions"
+                if not chat_dir.is_dir():
+                    continue
+                ws_folder = extract_workspace_folder(ws_dir / "workspace.json")
+                for session_file in safe_iterdir(chat_dir):
+                    if session_file.is_file() and session_file.suffix.lower() in {".json", ".jsonl"}:
+                        mtime = dt.datetime.fromtimestamp(session_file.stat().st_mtime, tz=dt.timezone.utc)
+                        if mtime > since_vscode:
+                            sessions.append(parse_vscode_transcript(session_file, ws_folder, args.max_doc_chars))
+
+        empty_sessions_dir = vscode_user_dir / "globalStorage" / "emptyWindowChatSessions"
+        if empty_sessions_dir.is_dir():
+            for session_file in safe_iterdir(empty_sessions_dir):
+                if session_file.is_file() and session_file.suffix.lower() in {".json", ".jsonl"}:
+                    mtime = dt.datetime.fromtimestamp(session_file.stat().st_mtime, tz=dt.timezone.utc)
+                    if mtime > since_vscode:
+                        sessions.append(parse_vscode_transcript(session_file, "", args.max_doc_chars))
 
     output = {
         "sweep_executed_at_utc": now_utc,
         "watermarks_used": {
             "since_agy": since_agy.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "since_claude": since_claude.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "since_vscode": since_vscode.strftime("%Y-%m-%dT%H:%M:%SZ"),
         },
         "sessions_found": len(sessions),
         "sessions": sessions,

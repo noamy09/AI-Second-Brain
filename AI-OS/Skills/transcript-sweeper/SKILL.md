@@ -22,20 +22,20 @@ tags:
 
 ## Objective & Trigger Boundaries
 Sweep IDE conversation logs and project changes across the delta time window (`last_sweep_timestamp_<harness> -> now`), whether triggered on a schedule or manually on the fly by the user, ensuring no architectural decisions, tasks, project changes, documentation references, or reusable insights are left unsaved.
-- **Use when:** Explicitly triggered for a scheduled or on-the-fly Delta Continuity Sweep across Antigravity (`~/.gemini/antigravity/brain/`) and Claude Code (`~/.claude/projects/`) transcripts.
+- **Use when:** Explicitly triggered for a scheduled or on-the-fly Delta Continuity Sweep across Antigravity (`~/.gemini/antigravity/brain/`), Claude Code (`~/.claude/projects/`), and VS Code (`Code/User/workspaceStorage/*/chatSessions/` and `emptyWindowChatSessions/`) transcripts.
 - **Do NOT use when:** Performing standard post-task continuity updates to `.brain/` at the end of an active coding task, or running structural link/YAML hygiene checks across the vault (use [[AI-OS/Skills/vault-janitor/SKILL.md|vault-janitor]]).
 
 ## Execution Protocol
 
 ### 1. Check Per-Harness Watermarks
-Read [[AI-OS/History/sync-state.md|sync-state]] to get `last_sweep_timestamp_agy` and `last_sweep_timestamp_claude` or a parallel sync-state for any other harness, and record the current UTC timestamp (`now`) to define each harness's delta window.
+Read [[AI-OS/History/sync-state.md|sync-state]] to get `last_sweep_timestamp_agy`, `last_sweep_timestamp_claude`, and `last_sweep_timestamp_vscode` (or a parallel sync-state for any other harness), and record the current UTC timestamp (`now`) to define each harness's delta window.
 
 ### 2. Discover Active Projects
 Search `Efforts/*/context.md` (via `grep_search`, `Grep`, `rg -n "status: active"`, or PowerShell `Select-String`) to retrieve active projects and their `ide`, `repo_path`, and `log_path` YAML properties (unless the user requested a targeted sweep for a specific project).
 
 ### 3. Run the Deterministic Transcript Sanitizer (Context-Lean & Prompt-Injection Safe)
 - **Edge-Case Safety Guardrail:** Never read raw multi-megabyte `.jsonl` files or raw bash/PowerShell command stdout streams directly into the LLM context window.
-- Execute `AI-OS/Skills/transcript-sweeper/scripts/sanitize_transcripts.py` (which automatically reads `last_sweep_timestamp_agy` and `last_sweep_timestamp_claude` from [[AI-OS/History/sync-state.md|sync-state]]) with `BypassSandbox: true` so it can read sibling session logs across `~/.gemini/antigravity/brain/`. Always invoke this exact 0-argument command string so it matches the project's 1:1 `unsandboxed(...)` permission grant:
+- Execute `AI-OS/Skills/transcript-sweeper/scripts/sanitize_transcripts.py` (which automatically reads `last_sweep_timestamp_agy`, `last_sweep_timestamp_claude`, and `last_sweep_timestamp_vscode` from [[AI-OS/History/sync-state.md|sync-state]]) with `BypassSandbox: true` so it can read sibling session logs across `~/.gemini/antigravity/brain/`, `~/.claude/projects/`, and VS Code `workspaceStorage/*/chatSessions/`. Always invoke this exact 0-argument command string so it matches the project's 1:1 `unsandboxed(...)` permission grant:
   ```powershell
   python -X utf8 AI-OS/Skills/transcript-sweeper/scripts/sanitize_transcripts.py
   ```
@@ -50,7 +50,7 @@ Search `Efforts/*/context.md` (via `grep_search`, `Grep`, `rg -n "status: active
 
 ### 5. Generate Implementation Plan in the IDE (Do Not Write to Vault Yet)
 - Present an `implementation_plan.md` directly **in the IDE** detailing:
-  - **Time Window & Acting Agent:** `transcript-sweeper` covering `<last_sweep_timestamp_agy|claude> -> <now>`.
+  - **Time Window & Acting Agent:** `transcript-sweeper` covering `<last_sweep_timestamp_agy|claude|vscode> -> <now>`.
   - **Unlogged Project Changes:** Proposed additions to `context.md`, `decisions.md` (including ADR/Memory links), or `changelog.md`.
   - **New / Updated Memories (`Memories/`):** Distilled technical notes from `<passive_doc_reference>` blocks with their `sources:` URLs and bidirectional `decisions.md` links.
   - **Open Action Items:** Unfinished tasks spotted in transcripts.
@@ -61,7 +61,7 @@ Search `Efforts/*/context.md` (via `grep_search`, `Grep`, `rg -n "status: active
 - **Parallel Project Diffing:** If $>3$ active projects have transcript activity in the delta window, you may delegate read-only comparisons between sanitized transcript output and each `Efforts/<Project>/` folder to `research` subagents.
 
 ## Failure Recovery & Fallback Protocol
-- **Missing or Inaccessible `log_path`:** If a harness log directory (`~/.gemini/antigravity/brain/` or `~/.claude/projects/`) does not exist on the current machine or is blocked by the sandbox, skip the missing harness or re-run `sanitize_transcripts.py` with `BypassSandbox: true` if outside workspace permissions, and note the skipped/empty source in the plan.
+- **Missing or Inaccessible `log_path`:** If a harness log directory (`~/.gemini/antigravity/brain/`, `~/.claude/projects/`, or VS Code `workspaceStorage/*/chatSessions/`) does not exist on the current machine or is blocked by the sandbox, skip the missing harness or re-run `sanitize_transcripts.py` with `BypassSandbox: true` if outside workspace permissions, and note the skipped/empty source in the plan.
 - **Zero Activity in Delta Window:** If `sanitize_transcripts.py` returns zero sessions modified since `last_sweep_timestamp_<harness>`, report a clean no-op to the user and ask if they want to advance the watermark or leave it unchanged.
 
 ## Verification & Self-Check Gate
@@ -77,4 +77,4 @@ Once approved by the user:
   - `agent: "transcript-sweeper"`
   - `time_window:` list entry `"<last_sweep_timestamp> -> <now>"`
   - Trigger mode (`Scheduled` or `On-the-Fly`), projects/files touched, key insights, and vault updates performed.
-- Update `last_sweep_timestamp_agy: "<now>"` and/or `last_sweep_timestamp_claude: "<now>"` and append a run summary line in [[AI-OS/History/sync-state.md|sync-state]].
+- Update `last_sweep_timestamp_agy: "<now>"`, `last_sweep_timestamp_claude: "<now>"`, and/or `last_sweep_timestamp_vscode: "<now>"` and append a run summary line in [[AI-OS/History/sync-state.md|sync-state]].

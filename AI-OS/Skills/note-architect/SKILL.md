@@ -103,7 +103,7 @@ Whenever creating a new skill or upgrading an existing skill in `AI-OS/Skills/<s
    - [ ] **Domain Memory Cross-Linking (`Memories/`):** Link relevant `[[Memories/<Topic>.md|<Topic>]]` notes in the skill's `related:` YAML and `## Execution Protocol` so the agent loads domain constraints alongside procedural steps.
    - [ ] **Hygiene & Watermark Governance (`vault-janitor` & `sync-state.md`):** If the skill introduces a new scheduled/maintenance agent or file convention, update [[AI-OS/Skills/vault-janitor/SKILL.md|vault-janitor]] audit rules and/or [[AI-OS/History/sync-state.md|sync-state]] watermark keys.
    - [ ] **Global Entry Point (`Home.md`):** Check if [[Home.md|Home]] requires an update—**strictly** when the skill introduces a new mandatory global boot or planning gate.
-   - *(Note: No harness script re-run is needed; Antigravity's `skills.json` and Claude Code's `skills` junction dynamically discover any new `AI-OS/Skills/<skill-name>/SKILL.md` folder).*
+   - *(Note: No harness script re-run is needed; Antigravity's `skills.json`, Claude Code's `skills` junction, and VS Code Copilot's `~/.copilot/skills` or native `~/.claude/skills` junction dynamically discover any new `AI-OS/Skills/<skill-name>/SKILL.md` folder).*
 
 ## Subagent & Parallel Delegation Guidance
 - **Execute in Main Thread:** Note creation, memory persistence, and skill authoring require direct user alignment (via `ask_question` and `implementation_plan.md`) and fast file writes; execute them directly in the main agent thread.

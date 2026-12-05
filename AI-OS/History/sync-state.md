@@ -9,6 +9,7 @@ collections:
   - history
 last_sweep_timestamp_agy: "1970-01-01T00:00:00Z"
 last_sweep_timestamp_claude: "1970-01-01T00:00:00Z"
+last_sweep_timestamp_vscode: "1970-01-01T00:00:00Z"
 last_janitor_timestamp: "1970-01-01T00:00:00Z"
 tags:
   - write

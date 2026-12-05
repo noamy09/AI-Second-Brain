@@ -36,9 +36,9 @@ Check if `Efforts/<Project-Name>/` already exists in the vault (using `kebab-cas
 First read [[AI-OS/Skills/note-architect/SKILL.md|note-architect]], [[AI-OS/Maps/memory-map.md|memory-map]], and the corresponding templates from `X/Templates/`, then create three files inside `Efforts/<Project-Name>/`:
 1. **`Efforts/<Project-Name>/context.md`** (from [[X/Templates/project-template.md|project-template]]):
    - Populate `created` with today's `YYYY-MM-DD`.
-   - Set `ide` to the active harness (`antigravity`, `claude-code`, or any other IDE currently being used).
+   - Set `ide` to the active harness (`antigravity`, `claude-code`, `vscode`, or any other IDE currently being used).
    - Set `repo_path` to the absolute path of the code repository.
-   - Set `log_path` to the IDE's local session log directory (`~/.gemini/antigravity/brain/` for Antigravity, or `~/.claude/projects/` for Claude Code).
+   - Set `log_path` to the IDE's local session log directory (`~/.gemini/antigravity/brain/` for Antigravity, `~/.claude/projects/` for Claude Code, or `%APPDATA%/Code/User/workspaceStorage/` on Windows / `~/Library/Application Support/Code/User/workspaceStorage/` on macOS / `~/.config/Code/User/workspaceStorage/` on Linux for VS Code).
    - Fill in the initial High-Level Overview, Tech Stack, and Architecture based on the repository and user prompt, and link any relevant existing `[[Memories/<Topic>.md|<Topic>]]` notes from [[AI-OS/Maps/memory-map.md|memory-map]] under `## 4. Linked Vault Memories & Domain References` and `related:` YAML.
    - **Baseline Only:** When bootstrapping an existing repository alongside a user request, record the **existing baseline state** here and keep the pending user request unchecked (`- [ ]`) until after the code changes are actually implemented and verified.
 2. **`Efforts/<Project-Name>/decisions.md`** (from [[X/Templates/decisions-template.md|decisions-template]]):
