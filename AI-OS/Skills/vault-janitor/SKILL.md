@@ -39,7 +39,7 @@ Read [[AI-OS/History/sync-state.md|sync-state]] to get `last_janitor_timestamp` 
    - Verify that the file path before the `|` exists on disk.
 3. **YAML, Semantic Tag, Permission, Memory Index & Skill Compliance Audit:**
    - Verify every `.md` file starts with a valid YAML frontmatter block containing all mandatory keys, a permission tag (`read-only` or `write`), and the matching semantic type tag defined in [[AI-OS/Skills/note-architect/SKILL.md|note-architect]] (exempting IDE harness entry files `GEMINI.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, and repository documentation `README.md`).
-   - Verify that every `.md` file in `Memories/` (including manual notes written in Obsidian) has a registered 1-line row in [[AI-OS/Maps/memory-map.md|memory-map]], and propose adding any unindexed memory notes in the cleanup plan.
+   - Verify that every `.md` file in `Memories/` (including manual notes written in Obsidian) has a registered 1-line 4-column row in [[AI-OS/Maps/memory-map.md|memory-map]], includes a valid `verified: YYYY-MM-DD` YAML key (matching `memory-map.md`), and flag `Memories/` snapshots older than 12 months for optional re-verification (especially software-update specific setups).
    - **Skill Anatomy & Registry Check:** Verify that every `AI-OS/Skills/<skill-name>/SKILL.md` is registered in [[AI-OS/Maps/skill-map.md|skill-map]], includes both `"Use when..."` and `"Do NOT use when..."` in its YAML `description`, and contains all 6 mandatory sections from [[X/Templates/skill-template.md|skill-template]].
 4. **Stale Project Check:**
    - Flag any `Efforts/<Project>/context.md` with `status: active` where `changelog.md` has not been modified in $>6$ months.
